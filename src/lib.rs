@@ -205,6 +205,23 @@ mod tests {
     }
 
     #[test]
+    fn dedupe_preserves_field_boundaries_and_unmatched_rows() {
+        for (pattern, header, first, second) in [
+            (".+", "a,b", "x|1:y,z", "x,y|1:z"),
+            ("absent", "a,b", "x\x1fy,z", "x,y\x1fz"),
+            ("^x$", "a", "x", "0:x"),
+        ] {
+            let options = SearchOptions::new([pattern]);
+            let input = format!("{header}\n{first}\n{second}\n{first}\n");
+            let reader = build_reader(input.as_bytes(), &options);
+            let mut output = Vec::new();
+            let count = dedupe_rows_to_writer(reader, &options, &mut output).unwrap();
+            assert_eq!(count, 2, "pattern: {pattern}");
+            assert_eq!(output, format!("{header}\n{first}\n{second}\n").as_bytes());
+        }
+    }
+
+    #[test]
     fn fuzzy_match_works() {
         let (_file, path) = sample_path();
         let options = SearchOptions::new(["John"])

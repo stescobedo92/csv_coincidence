@@ -690,7 +690,15 @@ pub fn dedupe_rows_to_writer<R: Read, W: Write>(
         wtr.write_record(&headers)?;
     }
 
-    let mut seen: HashSet<String> = HashSet::new();
+    // A field may itself contain any separator, including text like "|1:".
+    #[derive(PartialEq, Eq, Hash)]
+    enum DedupeKey {
+        Matched(Vec<(usize, Box<str>)>),
+        // The record already stores the field contents contiguously.
+        WholeRow(Box<str>, Box<[usize]>),
+    }
+
+    let mut seen = HashSet::new();
     let mut written = 0usize;
 
     for result in reader.records() {
@@ -709,15 +717,18 @@ pub fn dedupe_rows_to_writer<R: Read, W: Write>(
                     field_match(value, pattern, &rule.mode, rule.case_insensitive).is_some()
                 }) {
                     seen_columns.insert(col_idx);
-                    key_parts.push(format!("{col_idx}:{value}"));
+                    key_parts.push((col_idx, value.into()));
                 }
             }
         }
 
         let key = if key_parts.is_empty() {
-            record.iter().collect::<Vec<_>>().join("\u{1f}")
+            DedupeKey::WholeRow(
+                record.as_slice().into(),
+                record.iter().map(str::len).collect(),
+            )
         } else {
-            key_parts.join("|")
+            DedupeKey::Matched(key_parts)
         };
 
         if seen.insert(key) {
